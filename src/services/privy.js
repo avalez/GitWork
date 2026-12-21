@@ -72,7 +72,7 @@ export async function createBountyWallet(bountyId) {
   if (!client) {
     console.warn('⚠️  Privy not configured, falling back to local keypair');
     const { Keypair } = await import('@solana/web3.js');
-    const keypair = Keypair.generate();
+    const keypair = await Keypair.generate();
     const walletAddress = keypair.publicKey.toString();
     console.log(`✅ Local Solana wallet created: ${walletAddress}`);
     return { 
