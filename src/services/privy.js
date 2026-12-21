@@ -72,7 +72,7 @@ export async function createBountyWallet(bountyId) {
   if (!client) {
     console.warn('⚠️  Privy not configured, falling back to local keypair');
     const { Keypair } = await import('@solana/web3.js');
-    const keypair = Keypair.generate();
+    const keypair = await Keypair.generate();
     const walletAddress = keypair.publicKey.toString();
     console.log(`✅ Local Solana wallet created: ${walletAddress}`);
     return { 
@@ -172,18 +172,19 @@ export async function transferBountyFunds(escrowWalletAddress, recipientAddress,
 
     // Check fee payer SOL balance
     const feePayerBalance = await connection.getBalance(feePayer.publicKey);
-    console.log(`💰 Fee payer SOL balance: ${feePayerBalance / 1e9} SOL`);
+    const feePayerBalanceSol = Number(feePayerBalance) / 1e9;
+    console.log(`💰 Fee payer SOL balance: ${feePayerBalanceSol} SOL`);
     
     // MAINNET: Alert if fee payer balance is low
-    if (feePayerBalance < 5000000) { // Less than 0.005 SOL
-      console.error(`🚨 WARNING: Fee payer SOL balance is LOW: ${feePayerBalance / 1e9} SOL`);
+    if (feePayerBalance < 5_000_000n) { // Less than 0.005 SOL
+      console.error(`🚨 WARNING: Fee payer SOL balance is LOW: ${feePayerBalanceSol} SOL`);
       console.error(`   Please fund wallet: ${feePayer.publicKey.toBase58()}`);
       console.error(`   Minimum recommended: 0.01 SOL`);
     }
     
-    if (feePayerBalance < 5000) { // Less than 0.000005 SOL (critical)
+    if (feePayerBalance < 5_000n) { // Less than 0.000005 SOL (critical)
       console.error(`🚨 CRITICAL: Fee payer out of SOL!`);
-      throw new Error(`Insufficient SOL for transaction fees. Fee payer has ${feePayerBalance / 1e9} SOL. Please fund: ${feePayer.publicKey.toBase58()}`);
+      throw new Error(`Insufficient SOL for transaction fees. Fee payer has ${feePayerBalanceSol} SOL. Please fund: ${feePayer.publicKey.toBase58()}`);
     }
 
     // Get recent blockhash

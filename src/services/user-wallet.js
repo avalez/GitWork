@@ -166,7 +166,7 @@ export async function getWalletBalance(walletAddress) {
     
     // Get SOL balance
     const solBalance = await connection.getBalance(walletPubkey);
-    const solAmount = solBalance / 1_000_000_000; // Convert lamports to SOL
+    const solAmount = Number(solBalance) / 1_000_000_000; // Convert lamports to SOL
     
     // Get USDC balance
     let usdcAmount = 0;

@@ -4,17 +4,43 @@ import {
   PublicKey,
   LAMPORTS_PER_SOL 
 } from '@solana/web3.js';
-import { 
-  getAssociatedTokenAddress,
-  getAccount,
-  TOKEN_PROGRAM_ID
-} from '@solana/spl-token';
+import {
+  findAssociatedTokenPda,
+  getTokenDecoder,
+  TOKEN_PROGRAM_ADDRESS
+} from '@solana-program/token';
 import bs58 from 'bs58';
 
 const SOLANA_RPC_URL = process.env.SOLANA_RPC_URL || 'https://api.devnet.solana.com';
 const USDC_MINT = new PublicKey(process.env.USDC_MINT_ADDRESS || '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU');
 
 const connection = new Connection(SOLANA_RPC_URL, 'confirmed');
+const tokenDecoder = getTokenDecoder();
+
+async function getAssociatedTokenAddress(mint, wallet) {
+  const [address] = await findAssociatedTokenPda({
+    mint: mint.toBase58(),
+    owner: wallet.toBase58(),
+    tokenProgram: TOKEN_PROGRAM_ADDRESS
+  });
+  return new PublicKey(address);
+}
+
+async function getTokenAccount(address) {
+  const accountInfo = await connection.getAccountInfo(address, 'confirmed');
+
+  if (!accountInfo) {
+    const error = new Error(`Token account not found: ${address.toBase58()}`);
+    error.name = 'TokenAccountNotFoundError';
+    throw error;
+  }
+
+  if (!accountInfo.owner.equals(new PublicKey(TOKEN_PROGRAM_ADDRESS))) {
+    throw new Error(`Invalid token account owner: ${address.toBase58()}`);
+  }
+
+  return tokenDecoder.decode(accountInfo.data);
+}
 
 /**
  * Create a new Solana keypair for escrow
@@ -60,12 +86,7 @@ export async function checkUSDCBalance(walletAddress) {
       walletPubkey
     );
     
-    const accountInfo = await getAccount(
-      connection,
-      tokenAccount,
-      'confirmed',
-      TOKEN_PROGRAM_ID
-    );
+    const accountInfo = await getTokenAccount(tokenAccount);
     
     // USDC has 6 decimals
     return Number(accountInfo.amount) / 1_000_000;
@@ -87,7 +108,7 @@ export async function checkUSDCBalance(walletAddress) {
 export async function checkSOLBalance(walletAddress) {
   const walletPubkey = new PublicKey(walletAddress);
   const balance = await connection.getBalance(walletPubkey);
-  return balance / LAMPORTS_PER_SOL;
+  return Number(balance) / LAMPORTS_PER_SOL;
 }
 
 /**
@@ -106,12 +127,7 @@ export async function checkSPLBalance(walletAddress, mintAddress, decimals) {
       mint,
       walletPubkey
     );
-    const accountInfo = await getAccount(
-      connection,
-      tokenAccount,
-      'confirmed',
-      TOKEN_PROGRAM_ID
-    );
+    const accountInfo = await getTokenAccount(tokenAccount);
     const divisor = Math.pow(10, decimals);
     return Number(accountInfo.amount) / divisor;
   } catch (error) {
@@ -206,8 +222,8 @@ export async function findDepositorAddress(escrowWalletAddress, expectedAmount, 
                       if (sourceAccount && sourceAccount.pubkey) {
                         const sourceTokenAccount = sourceAccount.pubkey.toBase58();
                         try {
-                          const tokenAccountInfo = await getAccount(connection, new PublicKey(sourceTokenAccount));
-                          const ownerAddress = tokenAccountInfo.owner.toBase58();
+                          const tokenAccountInfo = await getTokenAccount(new PublicKey(sourceTokenAccount));
+                          const ownerAddress = tokenAccountInfo.owner;
                           new PublicKey(ownerAddress);
                           console.log(`✅ Found depositor wallet address: ${ownerAddress} (from token account: ${sourceTokenAccount})`);
                           return ownerAddress;
