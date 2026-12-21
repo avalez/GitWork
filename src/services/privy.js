@@ -1,5 +1,8 @@
 import { PrivyClient } from '@privy-io/node';
 import { Keypair } from '@solana/web3.js';
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import bs58 from 'bs58';
 import { getTokenBySymbol } from '../config/tokens.js';
 
@@ -28,33 +31,63 @@ function getPrivyClient() {
 }
 
 /**
- * Get or create fee payer wallet for transaction sponsorship
+ * Load the configured fee payer wallet for transaction sponsorship
  */
-function getFeePayerWallet() {
+function parseSecretKeyJson(json) {
+  const secretKey = JSON.parse(json);
+  if (!Array.isArray(secretKey) ||
+      secretKey.length !== 64 ||
+      !secretKey.every(byte => Number.isInteger(byte) && byte >= 0 && byte <= 255)) {
+    throw new Error('Expected a Solana keypair JSON array containing 64 bytes');
+  }
+  return Uint8Array.from(secretKey);
+}
+
+function decodeFeePayerSecretKey(value) {
+  const configuredValue = value.trim();
+  const isPath = configuredValue.startsWith('~/') ||
+    configuredValue.startsWith('/') ||
+    configuredValue.startsWith('./') ||
+    configuredValue.startsWith('../') ||
+    configuredValue.endsWith('.json');
+
+  if (isPath) {
+    const filePath = configuredValue.startsWith('~/')
+      ? join(homedir(), configuredValue.slice(2))
+      : configuredValue;
+    return parseSecretKeyJson(readFileSync(filePath, 'utf8'));
+  }
+
+  const decodedBase64 = Buffer.from(configuredValue, 'base64').toString('utf8');
+  if (decodedBase64.trimStart().startsWith('[')) {
+    return parseSecretKeyJson(decodedBase64);
+  }
+
+  const secretKey = bs58.decode(configuredValue);
+  if (secretKey.length !== 64) {
+    throw new Error('Expected a base58-encoded 64-byte key or base64-encoded Solana keypair JSON');
+  }
+  return secretKey;
+}
+
+async function getFeePayerWallet() {
   if (feePayerWallet) {
     return feePayerWallet;
   }
 
-  // Check if we have a stored private key
   const storedPrivateKey = process.env.SOLANA_FEE_PAYER_PRIVATE_KEY;
-  
-  if (storedPrivateKey) {
-    try {
-      feePayerWallet = Keypair.fromSecretKey(bs58.decode(storedPrivateKey));
-      console.log(`✅ Fee payer wallet loaded: ${feePayerWallet.publicKey.toBase58()}`);
-      return feePayerWallet;
-    } catch (error) {
-      console.error('❌ Failed to load fee payer wallet:', error.message);
-    }
+  if (!storedPrivateKey) {
+    throw new Error('SOLANA_FEE_PAYER_PRIVATE_KEY is not configured');
   }
 
-  // Generate new fee payer wallet
-  feePayerWallet = new Keypair();
-  
-  console.log('🔑 Generated new fee payer wallet:');
+  try {
+    feePayerWallet = await Keypair.fromSecretKey(decodeFeePayerSecretKey(storedPrivateKey));
+  } catch (error) {
+    throw new Error(`Failed to load SOLANA_FEE_PAYER_PRIVATE_KEY: ${error.message}`, { cause: error });
+  }
+
+  console.log('✅ Fee payer wallet loaded:');
   console.log(`   Address: ${feePayerWallet.publicKey.toBase58()}`);
-  console.warn('Configure a persistent SOLANA_FEE_PAYER_PRIVATE_KEY in your environment before using this service.');
-  
   return feePayerWallet;
 }
 
@@ -109,7 +142,7 @@ export async function createBountyWallet(bountyId) {
     
     // Fallback to local keypair
     const { Keypair } = await import('@solana/web3.js');
-    const keypair = Keypair.generate();
+    const keypair = await Keypair.generate();
     const walletAddress = keypair.publicKey.toString();
     console.log(`✅ Local Solana wallet created: ${walletAddress}`);
     return { 
@@ -136,7 +169,7 @@ export async function transferBountyFunds(escrowWalletAddress, recipientAddress,
   console.log(`💸 Transferring ${amount} ${currency} from ${escrowWalletAddress} to ${recipientAddress}`);
 
   const client = getPrivyClient();
-  const feePayer = getFeePayerWallet();
+  const feePayer = await getFeePayerWallet();
 
   if (!client) {
     throw new Error('Privy not configured - cannot transfer funds');
@@ -387,7 +420,7 @@ export async function refundEscrowedFunds(bounty) {
     console.log(`🔄 Refunding to original depositor: ${refundAddress}`);
   } else {
     // Fall back to fee payer wallet if depositor not tracked
-    const feePayer = getFeePayerWallet();
+    const feePayer = await getFeePayerWallet();
     if (!feePayer) {
       throw new Error('Fee payer wallet not available for refund');
     }
