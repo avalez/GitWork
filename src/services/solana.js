@@ -87,7 +87,7 @@ export async function checkUSDCBalance(walletAddress) {
 export async function checkSOLBalance(walletAddress) {
   const walletPubkey = new PublicKey(walletAddress);
   const balance = await connection.getBalance(walletPubkey);
-  return balance / LAMPORTS_PER_SOL;
+  return Number(balance) / LAMPORTS_PER_SOL;
 }
 
 /**
