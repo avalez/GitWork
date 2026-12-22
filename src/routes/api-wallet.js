@@ -155,7 +155,7 @@ router.post('/withdraw', async (req, res) => {
       recipientAddress,
       withdrawAmount,
       currency,
-      wallet.privyWalletId  // Pass Privy wallet ID for signing
+      { privyWalletId: wallet.privyWalletId }
     );
     
     console.log(`✅ Withdrawal successful: ${transactionSignature}`);

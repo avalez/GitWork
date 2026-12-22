@@ -32,7 +32,7 @@ export async function createBounty({
   const tempId = `${githubRepoOwner}-${githubRepoName}-${githubIssueNumber}-${Date.now()}`;
   
   // Create Privy Solana wallet for this bounty
-  const wallet = await createBountyWallet(tempId);
+  const wallet = await createBountyWallet(tempId, { persistPrivateKey: true });
   console.log(`📬 Escrow wallet created: ${wallet.address}`);
   
   const stmt = db.prepare(`
@@ -63,7 +63,7 @@ export async function createBounty({
       bountyAmount,
       currency,
       wallet.address,
-      null, // Privy manages the private key, we don't store it
+      wallet.encryptedPrivateKey ?? null,
       installationId
     );
     

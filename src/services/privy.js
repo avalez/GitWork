@@ -2,6 +2,10 @@ import { PrivyClient } from '@privy-io/node';
 import { Keypair } from '@solana/web3.js';
 import bs58 from 'bs58';
 import { getTokenBySymbol } from '../config/tokens.js';
+import {
+  encryptEscrowPrivateKey,
+  loadEscrowKeypair,
+} from './escrow-key-encryption.js';
 
 const PRIVY_APP_ID = process.env.PRIVY_APP_ID || process.env.NEXT_PUBLIC_PRIVY_APP_ID;
 const PRIVY_APP_SECRET = process.env.PRIVY_APP_SECRET;
@@ -62,23 +66,17 @@ function getFeePayerWallet() {
  * Create an embedded Solana wallet for a bounty via Privy
  * 
  * @param {string} bountyId - Unique identifier for the bounty
- * @returns {Promise<Object>} - { address: string, id: string }
+ * @param {{ persistPrivateKey?: boolean }} options
+ * @returns {Promise<Object>} - { address: string, id: string, encryptedPrivateKey?: string }
  */
-export async function createBountyWallet(bountyId) {
+export async function createBountyWallet(bountyId, { persistPrivateKey = false } = {}) {
   console.log(`📬 Creating Privy embedded wallet for bounty ${bountyId}...`);
   
   const client = getPrivyClient();
   
   if (!client) {
     console.warn('⚠️  Privy not configured, falling back to local keypair');
-    const { Keypair } = await import('@solana/web3.js');
-    const keypair = await Keypair.generate();
-    const walletAddress = keypair.publicKey.toString();
-    console.log(`✅ Local Solana wallet created: ${walletAddress}`);
-    return { 
-      address: walletAddress, 
-      id: `local-${bountyId}` // Fallback ID for local wallets
-    };
+    return createLocalBountyWallet(bountyId, persistPrivateKey);
   }
 
   try {
@@ -107,16 +105,24 @@ export async function createBountyWallet(bountyId) {
     }
     console.log('⚠️  Falling back to local keypair generation');
     
-    // Fallback to local keypair
-    const { Keypair } = await import('@solana/web3.js');
-    const keypair = Keypair.generate();
-    const walletAddress = keypair.publicKey.toString();
-    console.log(`✅ Local Solana wallet created: ${walletAddress}`);
-    return { 
-      address: walletAddress, 
-      id: `local-${bountyId}` // Fallback ID for local wallets
-    };
+    return createLocalBountyWallet(bountyId, persistPrivateKey);
   }
+}
+
+async function createLocalBountyWallet(bountyId, persistPrivateKey) {
+  const { Keypair } = await import('@solana/web3.js');
+  const keypair = await Keypair.generate();
+  const wallet = {
+    address: keypair.publicKey.toString(),
+    id: `local-${bountyId}`,
+  };
+
+  if (persistPrivateKey) {
+    wallet.encryptedPrivateKey = encryptEscrowPrivateKey(keypair.secretKey);
+  }
+
+  console.log(`✅ Local Solana wallet created: ${wallet.address}`);
+  return wallet;
 }
 
 /**
@@ -126,9 +132,16 @@ export async function createBountyWallet(bountyId) {
  * @param {string} recipientAddress - Recipient's Solana wallet address
  * @param {number} amount - Amount to transfer
  * @param {string} currency - Currency type (USDC, SOL, or any whitelisted SPL symbol)
+ * @param {{ encryptedEscrowPrivateKey?: string, privyWalletId?: string }} options
  * @returns {Promise<string>} - Transaction signature
  */
-export async function transferBountyFunds(escrowWalletAddress, recipientAddress, amount, currency = 'USDC') {
+export async function transferBountyFunds(
+  escrowWalletAddress,
+  recipientAddress,
+  amount,
+  currency = 'USDC',
+  { encryptedEscrowPrivateKey = null, privyWalletId = null } = {}
+) {
   const token = getTokenBySymbol(currency);
   if (!token) {
     throw new Error(`Unsupported currency: ${currency}. Use a whitelisted token.`);
@@ -136,29 +149,13 @@ export async function transferBountyFunds(escrowWalletAddress, recipientAddress,
   console.log(`💸 Transferring ${amount} ${currency} from ${escrowWalletAddress} to ${recipientAddress}`);
 
   const client = getPrivyClient();
-  const feePayer = getFeePayerWallet();
-
-  if (!client) {
-    throw new Error('Privy not configured - cannot transfer funds');
-  }
+  const feePayer = await getFeePayerWallet();
 
   if (!feePayer) {
     throw new Error('Fee payer wallet not available - cannot sponsor transaction');
   }
 
   try {
-    // Get the wallet from Privy
-    const walletsResponse = await client.wallets().list();
-    const wallets = walletsResponse.data || walletsResponse;
-    const wallet = Array.isArray(wallets) ? wallets.find(w => w.address === escrowWalletAddress) : null;
-
-    if (!wallet) {
-      throw new Error(`Escrow wallet ${escrowWalletAddress} not found in Privy`);
-    }
-
-    console.log(`✅ Found Privy wallet: ${wallet.id}`);
-    console.log(`💰 Fee payer wallet: ${feePayer.publicKey.toBase58()}`);
-
     // Import Solana libraries
     const {
       PublicKey,
@@ -168,6 +165,35 @@ export async function transferBountyFunds(escrowWalletAddress, recipientAddress,
       SystemProgram
     } = await import('@solana/web3.js');
 
+    let wallet = null;
+    let escrowKeypair = null;
+
+    if (encryptedEscrowPrivateKey) {
+      escrowKeypair = await loadEscrowKeypair(
+        encryptedEscrowPrivateKey,
+        escrowWalletAddress
+      );
+      console.log(`✅ Loaded local escrow signer: ${escrowKeypair.publicKey.toBase58()}`);
+    } else if (client) {
+      const walletsResponse = await client.wallets().list();
+      const wallets = walletsResponse.data || walletsResponse;
+      wallet = Array.isArray(wallets)
+        ? wallets.find(candidate =>
+          candidate.address === escrowWalletAddress &&
+          (!privyWalletId || candidate.id === privyWalletId)
+        )
+        : null;
+
+      if (!wallet) {
+        throw new Error(`Escrow wallet ${escrowWalletAddress} not found in Privy and has no saved local key`);
+      }
+
+      console.log(`✅ Found Privy wallet: ${wallet.id}`);
+    } else {
+      throw new Error(`Privy is not configured and escrow wallet ${escrowWalletAddress} has no saved local key`);
+    }
+
+    console.log(`💰 Fee payer wallet: ${feePayer.publicKey.toBase58()}`);
     const connection = new Connection(process.env.SOLANA_RPC_URL || 'https://api.devnet.solana.com');
 
     // Check fee payer SOL balance
@@ -303,18 +329,18 @@ export async function transferBountyFunds(escrowWalletAddress, recipientAddress,
     // Create versioned transaction
     const transaction = new VersionedTransaction(message.compileToV0Message());
 
-    // Sign with escrow wallet using Privy
-    const serializedMessage = Buffer.from(transaction.message.serialize()).toString('base64');
-    const { signature: serializedSignature } = await client.wallets().solana().signMessage(wallet.id, {
-      message: serializedMessage
-    });
+    if (escrowKeypair) {
+      await transaction.sign([escrowKeypair, feePayer]);
+    } else {
+      const serializedMessage = Buffer.from(transaction.message.serialize()).toString('base64');
+      const { signature: serializedSignature } = await client.wallets().solana().signMessage(wallet.id, {
+        message: serializedMessage
+      });
 
-    // Add escrow wallet signature
-    const escrowSignature = Buffer.from(serializedSignature, 'base64');
-    transaction.addSignature(new PublicKey(escrowWalletAddress), escrowSignature);
-
-    // Add fee payer signature
-    transaction.sign([feePayer]);
+      const escrowSignature = Buffer.from(serializedSignature, 'base64');
+      transaction.addSignature(new PublicKey(escrowWalletAddress), escrowSignature);
+      await transaction.sign([feePayer]);
+    }
 
     // Simulate transaction first to catch errors early
     try {
@@ -401,7 +427,8 @@ export async function refundEscrowedFunds(bounty) {
       bounty.escrow_wallet_address,
       refundAddress,
       bounty.bounty_amount,
-      bounty.currency
+      bounty.currency,
+      { encryptedEscrowPrivateKey: bounty.escrow_wallet_private_key }
     );
     
     console.log(`✅ Refund successful: ${transactionSignature}`);

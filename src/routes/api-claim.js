@@ -88,7 +88,8 @@ router.post('/:bountyId', express.json(), async (req, res) => {
         bounty.escrow_wallet_address,
         recipientAddress,
         bounty.bounty_amount,
-        bounty.currency
+        bounty.currency,
+        { encryptedEscrowPrivateKey: bounty.escrow_wallet_private_key }
       );
       
       console.log(`✅ Transfer successful: ${transactionSignature}`);
