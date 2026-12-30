@@ -19,12 +19,12 @@ const webhooks = new Webhooks({
  */
 webhooks.on('installation.created', async ({ payload }) => {
   console.log(`📦 GitHub App installed by ${payload.installation.account.login}`);
-  
+
   const stmt = db.prepare(`
     INSERT INTO installations (github_installation_id, github_account_login, github_account_type)
     VALUES (?, ?, ?)
   `);
-  
+
   stmt.run(
     payload.installation.id,
     payload.installation.account.login,
@@ -114,25 +114,25 @@ webhooks.on('issues.unlabeled', async ({ payload }) => {
  */
 webhooks.on('issues.closed', async ({ payload }) => {
   const { issue, repository, installation } = payload;
-  
+
   console.log(`🔒 Issue #${issue.number} closed`);
-  
+
   // Check if this issue has a bounty
   const bounty = getBountyByIssue(
     repository.owner.login,
     repository.name,
     issue.number
   );
-  
+
   if (!bounty) {
     return; // No bounty on this issue
   }
-  
+
   console.log(`💰 Issue #${issue.number} has a bounty (status: ${bounty.status})`);
-  
+
   // Post completion comment based on bounty status
   let comment = '';
-  
+
   if (bounty.status === 'claimed') {
     comment = `## 🎊 Bounty Complete - Payment Sent!
 
@@ -163,9 +163,9 @@ This issue has been closed.
 **Bounty Status:** ${bounty.status}
 
 ---
-*Powered by [GitWork](https://gitwork.dev) 🚀*`;
+*Powered by [GitWard](https://github.com/avalez/GitWard) - Making open source rewarding* 💎`;
   }
-  
+
   try {
     await postIssueComment(
       installation.id,
@@ -174,7 +174,7 @@ This issue has been closed.
       issue.number,
       comment
     );
-    
+
     console.log(`💬 Posted completion comment on issue #${issue.number}`);
   } catch (error) {
     console.error(`❌ Error posting completion comment:`, error.message);
@@ -187,17 +187,17 @@ This issue has been closed.
  */
 webhooks.on('pull_request.opened', async ({ payload }) => {
   const { pull_request, installation, repository } = payload;
-  
+
   console.log(`📝 PR #${pull_request.number} opened by ${pull_request.user.login}`);
-  
+
   // Extract issue numbers from PR body or title
   const issueReferences = extractIssueReferences(pull_request.body || '', pull_request.title);
-  
+
   if (issueReferences.length === 0) {
     console.log(`ℹ️  No issue references found in PR #${pull_request.number}`);
     return;
   }
-  
+
   // Post comment on each referenced issue
   for (const issueNumber of issueReferences) {
     const bounty = getBountyByIssue(
@@ -205,11 +205,11 @@ webhooks.on('pull_request.opened', async ({ payload }) => {
       repository.name,
       issueNumber
     );
-    
+
     if (!bounty) {
       continue; // Not a bounty issue
     }
-    
+
     // Post notification on the issue
     const comment = `## 🔧 Pull Request Created!
 
@@ -221,8 +221,7 @@ webhooks.on('pull_request.opened', async ({ payload }) => {
 Once the PR is reviewed and merged, @${pull_request.user.login} will be able to claim the bounty! 🎯
 
 ---
-*Powered by [GitWork](https://gitwork.dev) 🚀*`;
-    
+*Powered by [GitWard](https://github.com/avalez/GitWard) - Making open source rewarding* 💎`;    
     try {
       await postIssueComment(
         installation.id,

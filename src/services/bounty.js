@@ -352,7 +352,7 @@ ${bountyInfo.labels.map(label => `- \`${label.labelName}\` (${label.amount} ${la
 - \`gitwork:SOL:0.1\` - 0.1 SOL bounty
 
 ---
-*Powered by [GitWork](https://github.com/stefisha/GitWork) - Making open source rewarding* 💎`;
+*Powered by [GitWard](https://github.com/avalez/GitWard) - Making open source rewarding* 💎`;
 
     try {
       await postIssueComment(
@@ -394,7 +394,7 @@ I found an unsupported currency in your bounty label: **${bountyInfo.currency}**
 - \`gitwork:SOL:0.1\` - 0.1 SOL bounty
 
 ---
-*Powered by [GitWork](https://github.com/stefisha/GitWork) - Making open source rewarding* 💎`;
+*Powered by [GitWard](https://github.com/avalez/GitWard) - Making open source rewarding* 💎`;
 
     try {
       await postIssueComment(

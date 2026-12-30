@@ -75,7 +75,7 @@ export async function getIssue(installationId, owner, repo, issueNumber) {
     repo,
     issue_number: issueNumber,
   });
-  
+
   return response.data;
 }
 
@@ -118,16 +118,18 @@ Thank you for creating a bounty on this issue!
 
 ### Next Steps:
 
-To activate this bounty, please deposit **${amount} ${currency}** to the following escrow wallet:
+To activate this bounty, please click the link below to depsit **${amount} ${currency}**.:
 
-\`\`\`
-${walletAddress}
-\`\`\`
+**👉 [Deposit ${amount} ${currency}](${depositUrl})**
+
+You'll need to:
+1. Sign in with a wallet, that supports Solana
+2. Confirm the transfer
 
 Once the deposit is confirmed, this bounty will be live and available for contributors to claim!
 
 ---
-*Powered by [GitWork](https://gitwork.dev) 🚀*`;
+*Powered by [GitWard](https://github.com/avalez/GitWard) - Making open source rewarding* 💎`;
 }
 
 /**
@@ -153,7 +155,7 @@ This issue is now available to work on. The bounty will be automatically release
 Once your PR is merged, you'll receive a notification with instructions to claim your ${amount} ${currency}!
 
 ---
-*Powered by [GitWork](https://gitwork.dev) 🚀*`;
+*Powered by [GitWard](https://github.com/avalez/GitWard) - Making open source rewarding* 💎`;
 }
 
 /**
@@ -186,7 +188,7 @@ You'll need to:
 The funds will be sent to your wallet immediately!
 
 ---
-*Powered by [GitWork](https://gitwork.dev) 🚀*`;
+*Powered by [GitWard](https://github.com/avalez/GitWard) - Making open source rewarding* 💎`;
 }
 
 export default {
